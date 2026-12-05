@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, type CSSProperties } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { Michroma } from "next/font/google";
+import { motion, useMotionValue, useSpring, useTransform, useReducedMotion } from "framer-motion";
 import { 
   Smartphone, 
   Monitor, 
@@ -54,41 +55,118 @@ const SOLUTIONS = [
   }
 ];
 
-export default function LandingPage() {
-  const heroRef = useRef<HTMLDivElement>(null);
-  const [scrollProgress, setScrollProgress] = useState(0);
+// ============================================
+// LOGO NØR4C EM TEXTO (cromado, sem imagem)
+// ============================================
+const logoFont = Michroma({ weight: "400", subsets: ["latin"], display: "swap" });
 
-  // Monitoramento de scroll seguro para o AppShell
-  useEffect(() => {
-    const handleScroll = () => {
-      const mainEl = document.querySelector("main");
-      const currentScroll = mainEl ? mainEl.scrollTop : window.scrollY;
-      
-      // Calcula o progresso do efeito 3D nos primeiros 600px de rolagem
-      const progress = Math.min(currentScroll / 600, 1);
-      setScrollProgress(progress);
-    };
+// Cromo: claro no topo, faixa escura no meio (linha do horizonte), reflexo embaixo
+const CHROME_GRADIENT =
+  "linear-gradient(180deg, #ffffff 0%, #f2f2f2 18%, #a9a9a9 40%, #3a3a3a 49%, #151515 52%, #7d7d7d 60%, #e9e9e9 78%, #ffffff 88%, #9c9c9c 100%)";
+const RED_GRADIENT =
+  "linear-gradient(180deg, #ffd6d6 0%, #ff5a5a 18%, #e00000 40%, #6b0000 49%, #2a0000 52%, #b80000 60%, #ff3030 78%, #ff8080 88%, #9c0000 100%)";
 
-    window.addEventListener("scroll", handleScroll);
-    const mainEl = document.querySelector("main");
-    if (mainEl) mainEl.addEventListener("scroll", handleScroll);
+const textFill = (gradient: string): CSSProperties => ({
+  backgroundImage: gradient,
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+  color: "transparent",
+  WebkitTextStroke: "1px rgba(255,255,255,0.18)", // filete claro na borda (bisel)
+});
 
-    return () => {
-      window.removeEventListener("scroll", handleScroll);
-      if (mainEl) mainEl.removeEventListener("scroll", handleScroll);
-    };
-  }, []);
-
-  // ============================================
-  // EFEITO 3D DO PLANETA (Baseado no Scroll)
-  // ============================================
-  const planetScale = 1 + (scrollProgress * 0.15); // Aumenta até 15%
-  const planetRotate = scrollProgress * 15; // Inclina até 15 graus
-  const planetY = scrollProgress * 80; // Move 80px para baixo
-  const planetOpacity = 1 - (scrollProgress * 0.5); // Fica um pouco transparente para não atrapalhar o texto
+function NoracLogo({ fontSize, shine = true, glow = true }: { fontSize: string; shine?: boolean; glow?: boolean }) {
+  const shadow = [
+    "drop-shadow(0 1px 0 rgba(255,255,255,0.15))", // brilho na aresta de cima
+    "drop-shadow(0 3px 0 rgba(0,0,0,0.9))", // espessura (extrusão)
+    "drop-shadow(0 14px 22px rgba(0,0,0,0.85))", // sombra projetada
+    glow ? "drop-shadow(0 0 28px rgba(255,0,0,0.45))" : "",
+  ].join(" ");
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white selection:bg-[#ff0000] selection:text-white font-sans overflow-x-hidden">
+    <span
+      role="img"
+      aria-label="NØR4C"
+      className={`${logoFont.className} relative inline-block select-none leading-none whitespace-nowrap`}
+      style={{ fontSize, letterSpacing: "0.04em", filter: shadow }}
+    >
+      <span aria-hidden style={textFill(CHROME_GRADIENT)}>NØR</span>
+      <span aria-hidden style={textFill(RED_GRADIENT)}>4</span>
+      <span aria-hidden style={textFill(CHROME_GRADIENT)}>C</span>
+
+      {/* Reflexo de luz que atravessa as letras */}
+      {shine && (
+        <motion.span
+          aria-hidden
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage: "linear-gradient(105deg, transparent 42%, rgba(255,255,255,0.85) 50%, transparent 58%)",
+            backgroundSize: "250% 100%",
+            WebkitBackgroundClip: "text",
+            backgroundClip: "text",
+            color: "transparent",
+          }}
+          initial={{ backgroundPosition: "130% 0" }}
+          animate={{ backgroundPosition: ["130% 0", "-30% 0"] }}
+          transition={{ duration: 2.2, ease: "easeInOut", repeat: Infinity, repeatDelay: 4, delay: 1.2 }}
+        >
+          NØR4C
+        </motion.span>
+      )}
+    </span>
+  );
+}
+
+export default function LandingPage() {
+  const heroRef = useRef<HTMLElement>(null);
+  const reduceMotion = useReducedMotion();
+
+  // ============================================
+  // PROGRESSO DO SCROLL NO HERO (0 → 1)
+  // Mede pela posição do próprio hero, então funciona tanto com scroll
+  // da janela quanto dentro de um <main> com scroll (AppShell).
+  // Usa MotionValue: não re-renderiza o React a cada evento de scroll.
+  // ============================================
+  const progress = useMotionValue(0);
+
+  useEffect(() => {
+    const update = () => {
+      const el = heroRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const total = rect.height - window.innerHeight;
+      progress.set(total > 0 ? Math.min(Math.max(-rect.top / total, 0), 1) : 0);
+    };
+    update();
+    document.addEventListener("scroll", update, { capture: true, passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      document.removeEventListener("scroll", update, { capture: true });
+      window.removeEventListener("resize", update);
+    };
+  }, [progress]);
+
+  const smooth = useSpring(progress, { stiffness: 140, damping: 30, mass: 0.4 });
+
+  // Planeta: cresce e sobe por trás do nome
+  const planetScale = useTransform(smooth, [0, 1], [1, 1.8]);
+  const planetY = useTransform(smooth, [0, 1], [0, -40]);
+  const glowOpacity = useTransform(smooth, [0, 1], [0.5, 1]);
+
+  // Nome NØR4C: sai do desfoque, fica mais nítido, brilhante e maior
+  const logoScale = useTransform(smooth, [0, 1], [1, 1.15]);
+  const logoY = useTransform(smooth, [0, 1], [0, 110]);
+  const logoFilter = useTransform(smooth, (v) => {
+    if (reduceMotion) return "none";
+    const p = Math.min(v / 0.6, 1);
+    return `blur(${(2.5 * (1 - p)).toFixed(2)}px) brightness(${(0.8 + 0.35 * p).toFixed(2)})`;
+  });
+
+  // Textos e botões do hero saem de cena para o nome ganhar destaque
+  const contentOpacity = useTransform(smooth, [0, 0.45], [1, 0]);
+  const contentY = useTransform(smooth, [0, 0.45], [0, -30]);
+
+  return (
+    <div className="min-h-screen bg-[#050505] text-white selection:bg-[#ff0000] selection:text-white font-sans overflow-x-clip">
       
       {/* NAVBAR */}
       <nav className="fixed top-0 w-full z-50 px-6 py-4">
@@ -107,50 +185,50 @@ export default function LandingPage() {
       </nav>
 
       {/* HERO SECTION - IMERSÃO 3D */}
-      <section ref={heroRef} className="relative min-h-screen flex flex-col items-center justify-center pt-20 overflow-hidden">
-        
-        {/* PLANETA TERRA (Animação 3D) */}
-        <div 
-          className="absolute bottom-0 left-0 w-full h-[70vh] z-0 pointer-events-none transition-transform duration-75 ease-out flex justify-center items-end"
-          style={{ 
-            transform: `translateY(${planetY}px) scale(${planetScale}) rotateX(${planetRotate}deg)`,
-            perspective: "1200px",
-            transformOrigin: "bottom center",
-            opacity: planetOpacity
-          }}
+      {/* A seção é mais alta que a tela; o conteúdo fica fixo (sticky) enquanto o scroll anima o planeta e o nome */}
+      <section id="inicio" ref={heroRef} className="relative h-[190vh]">
+       <div className="sticky top-0 h-screen flex flex-col items-center justify-center pt-20 overflow-hidden">
+
+        {/* PLANETA TERRA (cresce com o scroll) */}
+        <motion.div
+          className="absolute bottom-0 left-0 w-full h-[70vh] z-0 pointer-events-none flex justify-center items-end will-change-transform"
+          style={{ scale: planetScale, y: planetY, transformOrigin: "bottom center" }}
         >
           {/* Imagem do Planeta (Fundo Transparente) */}
-          <img 
-            src="/planeta.png" 
-            alt="Planeta Terra NØR4C" 
+          <img
+            src="/planeta.png"
+            alt=""
             className="w-[150vw] md:w-[1200px] max-w-none object-contain object-bottom"
           />
-          
-          {/* Brilho Vermelho intensificado no topo do planeta */}
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[100%] h-[200px] bg-[#ff0000]/20 blur-[120px] rounded-full mix-blend-screen"></div>
-          
+
+          {/* Brilho Vermelho no topo do planeta (intensifica com o scroll) */}
+          <motion.div
+            style={{ opacity: glowOpacity }}
+            className="absolute top-0 left-1/2 -translate-x-1/2 w-[100%] h-[200px] bg-[#ff0000]/25 blur-[120px] rounded-full mix-blend-screen"
+          ></motion.div>
+
           {/* Sombra para fundir a base do planeta com o fundo preto do site */}
           <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-transparent to-transparent"></div>
-        </div>
+        </motion.div>
 
         {/* CONTEÚDO DO HERO */}
         <div className="relative z-10 flex flex-col items-center text-center px-4 mt-10 md:mt-20">
-          
+
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, ease: "easeOut" }}
             className="flex flex-col items-center"
           >
-            {/* LOGO NØR4C METÁLICO (Sua Imagem) */}
-            <div className="relative mb-6">
-              <img 
-                src="/n0r4c.png" 
-                alt="Logo NØR4C" 
-                className="w-[85vw] max-w-[700px] md:max-w-[900px] object-contain drop-shadow-[0_0_40px_rgba(255,0,0,0.5)]"
-              />
-            </div>
+            {/* LOGO NØR4C (texto cromado) */}
+            <motion.h1
+              className="relative mb-6 will-change-transform"
+              style={{ scale: logoScale, y: logoY, filter: logoFilter }}
+            >
+              <NoracLogo fontSize="clamp(2.6rem, 12.5vw, 8.5rem)" />
+            </motion.h1>
 
+           <motion.div style={{ opacity: contentOpacity, y: contentY }} className="flex flex-col items-center">
             <p className="text-gray-400 text-xs md:text-sm tracking-[0.4em] font-light uppercase mb-8">
               Technology without boundaries
             </p>
@@ -182,8 +260,10 @@ export default function LandingPage() {
                 CONHECER SOLUÇÕES
               </Link>
             </div>
+           </motion.div>
           </motion.div>
         </div>
+       </div>
       </section>
 
       {/* PROVA SOCIAL / DORES */}
@@ -360,7 +440,7 @@ export default function LandingPage() {
       <footer className="py-8 px-6 bg-[#020202] border-t border-white/5 z-20 relative">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex flex-col items-center md:items-start gap-2">
-            <img src="/n0r4c.png" alt="NØR4C" className="h-6 w-auto opacity-70" />
+            <NoracLogo fontSize="1.25rem" shine={false} glow={false} />
             <span className="text-gray-600 text-xs">© {new Date().getFullYear()} Todos os direitos reservados.</span>
           </div>
           <div className="flex gap-6 text-sm text-gray-400 font-medium">
